@@ -8,21 +8,8 @@ from .client_repository import ClientRepository
 
 
 class UserService:
-
-    async def CheckIfUserEmailInDatabase(self, db, users, email):
-
-        users = db.get("users", [])
-        u = None
-        for i in range(len(users)):
-            if users[i]["email"] == email:
-                u = users[i]
-                break
-        if u:
-            return True
-        return False
-
       
-    async def GetUserAge(self, date_of_birth):
+    def _get_user_age(self, date_of_birth):
 
         now = datetime.now()
         age = now.year - date_of_birth.year
@@ -36,7 +23,7 @@ class UserService:
         return age
     
 
-    async def GetClient(self, client_id):
+    async def _get_client(self, client_id):
         
         client_repository = ClientRepository()
         client = await client_repository.get_by_id(client_id)
@@ -46,7 +33,7 @@ class UserService:
         return client
     
 
-    async def SetClientCredit(self, client, user):
+    def _set_client_credit(self, client, user):
 
         if client.name == "VeryImportantClient":
             # Skip credit check
@@ -58,6 +45,47 @@ class UserService:
         else:
             user["has_credit_limit"] = True
             user["credit_limit"] = 10000
+
+
+    def _find_user_by_email(self, users, email):
+        for u in users:
+            if u.get("email") == email:
+                return u
+        return None
+
+
+    def _serialize_user(self, user: User) -> dict:
+        return {
+            "id": user.id,
+            "client": {
+                "id": user.client.id,
+                "name": user.client.name
+            },
+            "date_of_birth": user.date_of_birth.isoformat(),
+            "email": user.email,
+            "firstname": user.firstname,
+            "surname": user.surname,
+            "has_credit_limit": user.has_credit_limit,
+            "credit_limit": user.credit_limit
+        }
+
+
+    def _deserialize_user(self, user_data: dict) -> User:
+        # Parse date string back to datetime
+        date_of_birth = datetime.fromisoformat(user_data["date_of_birth"].replace('Z', '+00:00'))
+        return User(
+            id=user_data["id"],
+            client=Client(
+                id=user_data["client"]["id"],
+                name=user_data["client"]["name"]
+            ),
+            date_of_birth=date_of_birth,
+            email=user_data["email"],
+            firstname=user_data["firstname"],
+            surname=user_data["surname"],
+            has_credit_limit=user_data["has_credit_limit"],
+            credit_limit=user_data.get("credit_limit")
+        )
 
 
     async def AddUser(
@@ -77,16 +105,15 @@ class UserService:
 
         users = db.get("users", [])
 
-        user_email_in_db = self.CheckIfUserEmailInDatabase(db, users, email)
-        if user_email_in_db:
+        if self._find_user_by_email(users, email):
             return False
 
-        age = self.GetUserAge(date_of_birth)
+        age = self._get_user_age(date_of_birth)
         if age < 21:
             return False
 
-        client = self.GetClient(client_id)
-        if client == None:
+        client = await self._get_client(client_id)
+        if client is None:
             return False
         
         user = {
@@ -101,7 +128,7 @@ class UserService:
             "surname": surname,
         }
 
-        self.SetClientCredit(client, user)
+        self._set_client_credit(client, user)
 
         db["users"].append(user)
         with open("db.json", 'w') as f:
@@ -126,52 +153,21 @@ class UserService:
         if u_idx is None:
             return False
         
-        users[u_idx] = {
-            "id": user.id,
-            "client": {
-                "id": user.client.id,
-                "name": user.client.name
-            },
-            "date_of_birth": user.date_of_birth.isoformat(),
-            "email": user.email,
-            "firstname": user.firstname,
-            "surname": user.surname,
-            "has_credit_limit": user.has_credit_limit,
-            "credit_limit": user.credit_limit
-        }
+        users[u_idx] = self._serialize_user(user)
         
         with open("db.json", 'w') as f:
             json.dump(db, f, indent=2, default=str)
         
         return True
 
+
     async def GetAllUsers(self) -> List[User]:
         with open("db.json", 'r') as f:
             db = json.load(f)
         
         users_data = db.get("users", [])
-        
-        users = []
-        for user_data in users_data:
-            # Parse date string back to datetime
-            date_of_birth = datetime.fromisoformat(user_data["date_of_birth"].replace('Z', '+00:00'))
-            
-            user = User(
-                id=user_data["id"],
-                client=Client(
-                    id=user_data["client"]["id"],
-                    name=user_data["client"]["name"]
-                ),
-                date_of_birth=date_of_birth,
-                email=user_data["email"],
-                firstname=user_data["firstname"],
-                surname=user_data["surname"],
-                has_credit_limit=user_data["has_credit_limit"],
-                credit_limit=user_data.get("credit_limit")
-            )
-            users.append(user)
-        
-        return users
+        return [self._deserialize_user(user_data) for user_data in users_data]
+
 
     async def GetUserByEmail(self, email: str) -> Optional[User]:
         with open("db.json", 'r') as f:
@@ -179,28 +175,8 @@ class UserService:
         
         users = db.get("users", [])
         
-        
-        u = None
-        for i in range(len(users)):
-            if users[i]["email"] == email:
-                u = users[i]
-                break
+        u = self._find_user_by_email(users, email)
         if not u:
             return None
         
-        # Parse date string back to datetime
-        date_of_birth = datetime.fromisoformat(u["date_of_birth"].replace('Z', '+00:00'))
-        
-        return User(
-            id=u["id"],
-            client=Client(
-                id=u["client"]["id"],
-                name=u["client"]["name"]
-            ),
-            date_of_birth=date_of_birth,
-            email=u["email"],
-            firstname=u["firstname"],
-            surname=u["surname"],
-            has_credit_limit=u["has_credit_limit"],
-            credit_limit=u.get("credit_limit")
-        ) 
+        return self._deserialize_user(u)

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 from typing import Any, Optional
+from collections import OrderedDict
+
 
 class LRUCache:
     """
@@ -12,17 +14,31 @@ class LRUCache:
     """
 
     def __init__(self, item_limit: int):
-        # TODO: implement this function
-        raise NotImplementedError()
+        self._limit = int(item_limit)
+        self._store: OrderedDict[str, Any] = OrderedDict()
+
+    def _touch(self, key: str) -> None:
+        if key in self._store:
+            self._store.move_to_end(key, last=True)
 
     def has(self, key: str) -> bool:
-        # TODO: implement this function
-        raise NotImplementedError()
+        exists = key in self._store
+        if exists:
+            self._touch(key)
+        return exists
 
     def get(self, key: str) -> Optional[Any]:
-        # TODO: implement this function
-        raise NotImplementedError()
+        if key not in self._store:
+            return None
+        self._touch(key)
+        return self._store[key]
 
     def set(self, key: str, value: Any):
-        # TODO: implement this function
-        raise NotImplementedError()
+        if key in self._store:
+            self._store[key] = value
+            self._touch(key)
+        else:
+            self._store[key] = value
+            self._touch(key)
+            if self._limit > 0 and len(self._store) > self._limit:
+                self._store.popitem(last=False)
