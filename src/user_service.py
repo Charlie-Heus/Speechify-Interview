@@ -8,21 +8,8 @@ from .client_repository import ClientRepository
 
 
 class UserService:
-    async def AddUser(
-        self,
-        firstname: str,
-        surname: str,
-        email: str,
-        date_of_birth: datetime,
-        client_id: str
-    ) -> bool:
-        with open("db.json", 'r') as f:
-            db = json.load(f)
 
-        if not firstname or not surname:
-            return False
-        if not email:
-            return False
+    async def CheckIfUserEmailInDatabase(self, db, users, email):
 
         users = db.get("users", [])
         u = None
@@ -31,7 +18,11 @@ class UserService:
                 u = users[i]
                 break
         if u:
-            return False
+            return True
+        return False
+
+      
+    async def GetUserAge(self, date_of_birth):
 
         now = datetime.now()
         age = now.year - date_of_birth.year
@@ -41,14 +32,61 @@ class UserService:
             (now.month == date_of_birth.month and now.day < date_of_birth.day)
         ):
             age -= 1
+        
+        return age
+    
 
-        if age < 21:
-            return False
-
+    async def GetClient(self, client_id):
+        
         client_repository = ClientRepository()
         client = await client_repository.get_by_id(client_id)
         if not client:
             print("Client not found")
+            return None
+        return client
+    
+
+    async def SetClientCredit(self, client, user):
+
+        if client.name == "VeryImportantClient":
+            # Skip credit check
+            user["has_credit_limit"] = False
+        elif client.name == "ImportantClient":
+            # Do credit check and double credit limit
+            user["has_credit_limit"] = True
+            user["credit_limit"] = 10000 * 2
+        else:
+            user["has_credit_limit"] = True
+            user["credit_limit"] = 10000
+
+
+    async def AddUser(
+        self,
+        firstname: str,
+        surname: str,
+        email: str,
+        date_of_birth: datetime,
+        client_id: str
+    ) -> bool:
+        
+        if not firstname or not surname or not email:
+            return False
+        
+        with open("db.json", 'r') as f:
+            db = json.load(f)
+
+        users = db.get("users", [])
+
+        user_email_in_db = self.CheckIfUserEmailInDatabase(db, users, email)
+        if user_email_in_db:
+            return False
+
+        age = self.GetUserAge(date_of_birth)
+        if age < 21:
+            return False
+
+        client = self.GetClient(client_id)
+        if client == None:
             return False
         
         user = {
@@ -63,22 +101,14 @@ class UserService:
             "surname": surname,
         }
 
-        if client.name == "VeryImportantClient":
-            # Skip credit check
-            user["has_credit_limit"] = False
-        elif client.name == "ImportantClient":
-            # Do credit check and double credit limit
-            user["has_credit_limit"] = True
-            user["credit_limit"] = 10000 * 2
-        else:
-            user["has_credit_limit"] = True
-            user["credit_limit"] = 10000
+        self.SetClientCredit(client, user)
 
         db["users"].append(user)
         with open("db.json", 'w') as f:
             json.dump(db, f, indent=2, default=str)
 
         return True
+
 
     async def UpdateUser(self, user: User) -> bool:
         if not user:
@@ -148,6 +178,8 @@ class UserService:
             db = json.load(f)
         
         users = db.get("users", [])
+        
+        
         u = None
         for i in range(len(users)):
             if users[i]["email"] == email:
